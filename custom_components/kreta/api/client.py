@@ -235,12 +235,15 @@ class KretaApiClient:
             subject = item.get("Nev") or item.get("Tantargy", {}).get("Nev") or "Ora"
             room = item.get("TeremNeve")
             lesson_index = item.get("Oraszam")
+            topic = item.get("Tema")
+            teacher = item.get("HelyettesTanarNeve") or item.get("TanarNeve")
             description = "\n".join(
                 part
                 for part in (
                     f"Tantargy: {subject}",
                     f"Terem: {room}" if room else None,
                     f"Oraszam: {lesson_index}" if lesson_index is not None else None,
+                    f"Tema: {topic}" if topic else None,
                 )
                 if part
             )
@@ -256,6 +259,9 @@ class KretaApiClient:
                     subject_name=subject,
                     exam=None,
                     source="lesson",
+                    topic=topic,
+                    teacher_name=teacher,
+                    homework_uid=item.get("HaziFeladatUid"),
                 )
             )
         lessons.sort(key=lambda lesson: (lesson.start, lesson.lesson_index or 0, lesson.uid))
@@ -351,12 +357,16 @@ class KretaApiClient:
                 _LOGGER.warning("Skipping homework item with missing HataridoDatuma field: %s", item)
                 continue
             assigned = item.get("RogzitesIdopontja")
+            lesson_date = item.get("FeladasDatuma")
             homework.append(
                 HomeworkItem(
                     subject_name=item.get("TantargyNeve") or "Ismeretlen tantargy",
                     description=item.get("Szoveg"),
                     due_date=self._parse_local_date(deadline),
                     assigned_date=self._parse_local_date(assigned) if assigned else None,
+                    uid=item.get("Uid"),
+                    teacher_name=item.get("RogzitoTanarNeve"),
+                    lesson_date=self._parse_local_date(lesson_date) if lesson_date else None,
                 )
             )
         homework.sort(key=lambda item: (item.due_date, item.subject_name))
