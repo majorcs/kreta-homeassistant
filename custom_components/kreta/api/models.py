@@ -61,6 +61,10 @@ class Grade:
     grade_type: str | None
     value: str | None
     topic: str | None
+    numeric_value: int | None = None
+    weight_percent: int | None = None
+    type_code: str | None = None
+    value_type: str | None = None
 
     def as_dict(self) -> dict[str, Any]:
         """Return a JSON-serializable mapping."""

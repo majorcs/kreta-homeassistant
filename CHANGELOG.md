@@ -2,6 +2,27 @@
 
 All notable changes to this project will be documented in this file.
 
+## Unreleased
+
+### Added
+
+- **Subject averages.** The `Grades JSON` payload now includes
+  `subject_averages`: for each subject, the weighted average of the
+  school year's term-time marks (`average`) and how many marks it is based
+  on (`grade_count`), plus `averages_since` (September 1st of the current
+  school year). Marks are weighted by `SulySzazalekErteke` (100 % when
+  absent); half-year and end-of-year marks and non-mark value types are
+  excluded, matching the average shown in the Kreta app.
+- Each grade now also carries `numeric_value` (`SzamErtek`), `weight_percent`
+  (`SulySzazalekErteke`), `type_code` (`Tipus.Nev`) and `value_type`
+  (`ErtekFajta.Nev`). All new fields are optional and `null` when absent.
+
+### Changed
+
+- Grades are now fetched from the start of the school year in a single
+  request so the averages cover the whole year. The `grades` list in
+  `Grades JSON` and the `New Grades` count keep their previous window.
+
 ## 2026.09.16.4
 
 ### Added
