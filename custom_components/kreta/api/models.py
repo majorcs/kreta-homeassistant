@@ -77,6 +77,10 @@ class HomeworkItem:
     description: str | None
     due_date: date
     assigned_date: date | None
+    uid: str | None = None
+    teacher_name: str | None = None
+    lesson_date: date | None = None
+    lesson_index: int | None = None
 
     def as_dict(self) -> dict[str, Any]:
         """Return a JSON-serializable mapping."""
@@ -84,6 +88,9 @@ class HomeworkItem:
         data["due_date"] = self.due_date.isoformat()
         data["assigned_date"] = (
             self.assigned_date.isoformat() if self.assigned_date is not None else None
+        )
+        data["lesson_date"] = (
+            self.lesson_date.isoformat() if self.lesson_date is not None else None
         )
         return data
 
@@ -126,6 +133,9 @@ class MergedCalendarEvent:
     subject_name: str | None
     exam: AnnouncedTest | None
     source: str
+    topic: str | None = None
+    teacher_name: str | None = None
+    homework_uid: str | None = None
 
     def as_calendar_event(self) -> CalendarEvent:
         """Convert to a Home Assistant calendar event."""
@@ -150,6 +160,9 @@ class MergedCalendarEvent:
             "subject_name": self.subject_name,
             "exam": self.exam.as_dict() if self.exam else None,
             "source": self.source,
+            "topic": self.topic,
+            "teacher_name": self.teacher_name,
+            "homework_uid": self.homework_uid,
         }
 
     def as_compact_dict(self) -> dict[str, Any]:

@@ -434,6 +434,74 @@ async def test_async_get_lessons_filters_and_sorts() -> None:
     assert all(isinstance(lesson, MergedCalendarEvent) for lesson in lessons)
 
 
+async def test_async_get_lessons_exposes_topic_teacher_and_homework_link() -> None:
+    """Lesson topic, teacher and homework link should be carried onto the event."""
+    client = _client()
+    client._async_get_json = AsyncMock(
+        return_value=[
+            {
+                "Tipus": {"Nev": "TanitasiOra"},
+                "KezdetIdopont": "2026-04-27T08:00:00Z",
+                "VegIdopont": "2026-04-27T08:45:00Z",
+                "Nev": "Matematika",
+                "TeremNeve": "A1",
+                "Oraszam": 1,
+                "Tema": "Tortek osszeadasa",
+                "TanarNeve": "Rendes Tanar",
+                "HaziFeladatUid": "hw-1",
+            },
+            {
+                "Tipus": {"Nev": "TanitasiOra"},
+                "KezdetIdopont": "2026-04-27T09:00:00Z",
+                "VegIdopont": "2026-04-27T09:45:00Z",
+                "Nev": "Tortenelem",
+                "Oraszam": 2,
+                "TanarNeve": "Rendes Tanar",
+                "HelyettesTanarNeve": "Helyettes Tanar",
+            },
+        ]
+    )
+
+    lessons = await client.async_get_lessons(date(2026, 4, 27), date(2026, 4, 27))
+
+    assert lessons[0].topic == "Tortek osszeadasa"
+    assert lessons[0].teacher_name == "Rendes Tanar"
+    assert lessons[0].homework_uid == "hw-1"
+    assert "Tema: Tortek osszeadasa" in lessons[0].description
+    assert lessons[0].as_dict()["topic"] == "Tortek osszeadasa"
+    assert lessons[0].as_dict()["homework_uid"] == "hw-1"
+    # A substitute teacher takes precedence over the scheduled one.
+    assert lessons[1].teacher_name == "Helyettes Tanar"
+    assert lessons[1].topic is None
+    assert lessons[1].homework_uid is None
+    assert "Tema:" not in lessons[1].description
+
+
+async def test_async_get_homework_exposes_uid_teacher_and_lesson_date() -> None:
+    """Homework uid, teacher and assignment lesson date should be mapped when present."""
+    client = _client()
+    client._async_get_json = AsyncMock(
+        return_value=[
+            {
+                "Uid": "hw-1",
+                "TantargyNeve": "Matematika",
+                "Szoveg": "Oldd meg a peldakat",
+                "HataridoDatuma": "2026-04-30T00:00:00Z",
+                "RogzitesIdopontja": "2026-04-27T12:00:00Z",
+                "FeladasDatuma": "2026-04-26T22:00:00Z",
+                "RogzitoTanarNeve": "Rendes Tanar",
+            },
+        ]
+    )
+
+    homework = await client.async_get_homework(date(2026, 4, 27), date(2026, 4, 30))
+
+    assert homework[0].uid == "hw-1"
+    assert homework[0].teacher_name == "Rendes Tanar"
+    assert homework[0].lesson_date == date(2026, 4, 27)
+    assert homework[0].as_dict()["lesson_date"] == "2026-04-27"
+
+
 async def test_async_get_announced_tests_splits_months() -> None:
     """Longer test ranges should be queried in monthly chunks."""
     client = _client()

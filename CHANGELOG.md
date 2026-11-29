@@ -2,6 +2,23 @@
 
 All notable changes to this project will be documented in this file.
 
+## Unreleased
+
+### Added
+
+- **Lesson topic.** Lessons now carry the topic the teacher recorded for the
+  lesson (`Tema` from `Sajat/OrarendElemek`) as `topic`, plus the teacher's
+  name as `teacher_name` (the substitute teacher when there is one). Both are
+  exposed per event in the `Timetable JSON` sensor, and the topic is added to
+  the calendar event description (`Tema: …`).
+- **Homework ↔ lesson link.** Lessons expose the uid of the homework recorded
+  on them (`HaziFeladatUid`) as `homework_uid`. Homework items now include
+  their `uid`, the recording teacher (`teacher_name`), and `lesson_date` /
+  `lesson_index` for the lesson they were assigned in. The link is resolved
+  from the lesson side, so it is available for lessons inside the fetched
+  window; `lesson_date` falls back to the API's `FeladasDatuma` when present.
+  All new fields are optional and `null` when Kreta does not provide them.
+
 ## 2026.09.16.4
 
 ### Added

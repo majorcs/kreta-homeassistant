@@ -32,6 +32,7 @@ from custom_components.kreta.const import (
 )
 from custom_components.kreta.coordinator import (
     KretaDataUpdateCoordinator,
+    link_homework_to_lessons,
     merge_lessons_and_tests,
 )
 
@@ -145,6 +146,92 @@ def test_merge_lessons_and_tests_skips_non_matching_subject_and_index() -> None:
 
     assert len(merged) == 3
     assert [event.source for event in merged].count("exam_only") == 2
+
+
+def test_merge_lessons_and_tests_keeps_topic_teacher_and_homework_link() -> None:
+    """Merging an exam into a lesson must not drop the lesson's own details."""
+    lesson = _lesson(
+        "math-1",
+        "Matematika",
+        datetime(2026, 4, 27, 8, 0, tzinfo=TZ),
+        datetime(2026, 4, 27, 8, 45, tzinfo=TZ),
+        1,
+    )
+    lesson.topic = "Egyenletek"
+    lesson.teacher_name = "Teszt Elek"
+    lesson.homework_uid = "hw-1"
+    test = AnnouncedTest(
+        test_date=date(2026, 4, 27),
+        announced_date=date(2026, 4, 25),
+        subject_name="Matematika",
+        teacher_name="Teszt Elek",
+        lesson_index=1,
+        theme="Egyenletek",
+        mode="irasbeli",
+    )
+
+    merged = merge_lessons_and_tests([lesson], [test])
+
+    assert merged[0].source == "lesson_with_exam"
+    assert merged[0].topic == "Egyenletek"
+    assert merged[0].teacher_name == "Teszt Elek"
+    assert merged[0].homework_uid == "hw-1"
+
+
+def test_link_homework_to_lessons() -> None:
+    """Homework is linked to the lesson that references its uid."""
+    lesson = _lesson(
+        "math-1",
+        "Matematika",
+        datetime(2026, 4, 27, 10, 0, tzinfo=TZ),
+        datetime(2026, 4, 27, 10, 45, tzinfo=TZ),
+        3,
+    )
+    lesson.homework_uid = "hw-1"
+    other = _lesson(
+        "hist-1",
+        "Tortenelem",
+        datetime(2026, 4, 27, 8, 0, tzinfo=TZ),
+        datetime(2026, 4, 27, 8, 45, tzinfo=TZ),
+        1,
+    )
+    linked = HomeworkItem(
+        subject_name="Matematika",
+        description="Peldak",
+        due_date=date(2026, 4, 29),
+        assigned_date=date(2026, 4, 27),
+        uid="hw-1",
+    )
+    keeps_api_date = HomeworkItem(
+        subject_name="Matematika",
+        description="Masik",
+        due_date=date(2026, 4, 29),
+        assigned_date=date(2026, 4, 27),
+        uid="hw-1",
+        lesson_date=date(2026, 4, 26),
+    )
+    unmatched = HomeworkItem(
+        subject_name="Biologia",
+        description="Olvasas",
+        due_date=date(2026, 4, 29),
+        assigned_date=None,
+        uid="hw-2",
+    )
+    no_uid = HomeworkItem(
+        subject_name="Biologia",
+        description="Rajz",
+        due_date=date(2026, 4, 29),
+        assigned_date=None,
+    )
+
+    result = link_homework_to_lessons([linked, keeps_api_date, unmatched, no_uid], [other, lesson])
+
+    assert result[0].lesson_index == 3
+    assert result[0].lesson_date == date(2026, 4, 27)
+    assert result[1].lesson_index == 3
+    assert result[1].lesson_date == date(2026, 4, 26)
+    assert result[2].lesson_index is None and result[2].lesson_date is None
+    assert result[3].lesson_index is None and result[3].lesson_date is None
 
 
 async def test_coordinator_update_data_success(hass) -> None:

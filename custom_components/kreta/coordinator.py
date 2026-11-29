@@ -132,6 +132,9 @@ def merge_lessons_and_tests(
                 subject_name=lesson.subject_name,
                 exam=matching_test,
                 source="lesson_with_exam",
+                topic=lesson.topic,
+                teacher_name=lesson.teacher_name,
+                homework_uid=lesson.homework_uid,
             )
         )
 
@@ -176,6 +179,28 @@ def merge_lessons_and_tests(
 
     merged.sort(key=_event_sort_key)
     return merged
+
+
+def link_homework_to_lessons(
+    homework: list[HomeworkItem],
+    lessons: list[MergedCalendarEvent],
+) -> list[HomeworkItem]:
+    """Attach the lesson a homework item was assigned in.
+
+    Kreta records the link on the lesson side (``HaziFeladatUid``), so a
+    homework item is matched to the lesson whose ``homework_uid`` equals the
+    homework's ``uid``. Only lessons inside the fetched window can match;
+    homework assigned earlier keeps whatever ``lesson_date`` the API gave.
+    """
+    by_uid = {lesson.homework_uid: lesson for lesson in lessons if lesson.homework_uid}
+    for item in homework:
+        lesson = by_uid.get(item.uid) if item.uid else None
+        if lesson is None:
+            continue
+        item.lesson_index = lesson.lesson_index
+        if item.lesson_date is None:
+            item.lesson_date = lesson.start.date()
+    return homework
 
 
 class KretaDataUpdateCoordinator(DataUpdateCoordinator[KretaCoordinatorData]):
@@ -253,6 +278,7 @@ class KretaDataUpdateCoordinator(DataUpdateCoordinator[KretaCoordinatorData]):
             raise UpdateFailed(str(err)) from err
 
         merged_events = merge_lessons_and_tests(lessons, tests)
+        link_homework_to_lessons(homework, lessons)
 
         _LOGGER.info(
             "Kreta data refreshed: %d lessons, %d announced tests → %d calendar events",
