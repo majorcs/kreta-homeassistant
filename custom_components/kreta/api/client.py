@@ -328,9 +328,13 @@ class KretaApiClient:
                 Grade(
                     grade_date=self._parse_local_date(recorded),
                     subject_name=item.get("Tantargy", {}).get("Nev") or "Ismeretlen tantargy",
-                    grade_type=item.get("Tipus", {}).get("Leiras"),
+                    grade_type=(item.get("Tipus") or {}).get("Leiras"),
                     value=item.get("SzovegesErtek"),
                     topic=item.get("Tema"),
+                    numeric_value=item.get("SzamErtek"),
+                    weight_percent=item.get("SulySzazalekErteke"),
+                    type_code=(item.get("Tipus") or {}).get("Nev"),
+                    value_type=(item.get("ErtekFajta") or {}).get("Nev"),
                 )
             )
         grades.sort(key=lambda grade: (grade.grade_date, grade.subject_name))

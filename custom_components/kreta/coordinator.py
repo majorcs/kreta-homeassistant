@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import logging
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 
 from homeassistant.config_entries import ConfigEntry
@@ -55,6 +55,50 @@ class KretaCoordinatorData:
     school_year_calendar: list[SchoolYearMilestone]
     school_year_json: str
     last_success: datetime
+    subject_averages: list[dict] = field(default_factory=list)
+
+
+# Grade types that are final marks, not part of the running subject average.
+_NON_AVERAGED_GRADE_TYPES = frozenset({"felevi_jegy_ertekeles", "evvegi_jegy_ertekeles"})
+
+
+def school_year_start(today: date) -> date:
+    """Return September 1st of the school year that contains ``today``."""
+    year = today.year if today.month >= 9 else today.year - 1
+    return date(year, 9, 1)
+
+
+def compute_subject_averages(grades: list[Grade]) -> list[dict]:
+    """Compute weighted per-subject averages the way the Kreta app shows them.
+
+    Only numeric marks (1-5) count; half-year and end-of-year marks are
+    excluded, as are non-mark value types (e.g. percentages or text). Each
+    mark is weighted by ``weight_percent`` (100 when absent), so a 200 %
+    mark counts twice.
+    """
+    totals: dict[str, list[float]] = {}
+    for grade in grades:
+        if grade.numeric_value is None or not 1 <= grade.numeric_value <= 5:
+            continue
+        if grade.type_code in _NON_AVERAGED_GRADE_TYPES:
+            continue
+        if grade.value_type not in (None, "Osztalyzat"):
+            continue
+        weight = (grade.weight_percent if grade.weight_percent is not None else 100) / 100
+        if weight <= 0:
+            continue
+        entry = totals.setdefault(grade.subject_name, [0.0, 0.0, 0])
+        entry[0] += grade.numeric_value * weight
+        entry[1] += weight
+        entry[2] += 1
+    return [
+        {
+            "subject_name": subject,
+            "average": round(weighted_sum / weight_sum, 2),
+            "grade_count": count,
+        }
+        for subject, (weighted_sum, weight_sum, count) in sorted(totals.items())
+    ]
 
 
 def _start_of_current_week() -> date:
@@ -231,13 +275,18 @@ class KretaDataUpdateCoordinator(DataUpdateCoordinator[KretaCoordinatorData]):
         )
 
         grades_start = week_start - timedelta(weeks=lookahead_weeks)
+        year_start = school_year_start(dt_util.now().date())
 
         try:
             profile = await self.client.async_get_student_profile()
             lessons = await self.client.async_get_lessons(week_start, week_end)
             tests = await self.client.async_get_announced_tests(week_start, week_end)
             homework = await self.client.async_get_homework(week_start, week_end)
-            grades = await self.client.async_get_grades(grades_start, week_end)
+            # Fetch the whole school year once: the full set feeds the subject
+            # averages, while the exposed grade list keeps its existing window.
+            year_grades = await self.client.async_get_grades(
+                min(year_start, grades_start), week_end
+            )
             school_year_calendar = await self.client.async_get_school_year_calendar()
         except InvalidAuthError as err:
             self.last_error_message = str(err)
@@ -286,10 +335,16 @@ class KretaDataUpdateCoordinator(DataUpdateCoordinator[KretaCoordinatorData]):
             "counts": {"lessons": len(lessons), "tests": len(tests), "events": len(merged_events)},
         }
 
+        grades = [grade for grade in year_grades if grade.grade_date >= grades_start]
+        subject_averages = compute_subject_averages(
+            [grade for grade in year_grades if grade.grade_date >= year_start]
+        )
         grades_payload = {
             "range_start": grades_start.isoformat(),
             "range_end": week_end.isoformat(),
             "grades": [grade.as_dict() for grade in grades],
+            "averages_since": year_start.isoformat(),
+            "subject_averages": subject_averages,
         }
         homework_payload = {
             "range_start": week_start.isoformat(),
@@ -318,4 +373,5 @@ class KretaDataUpdateCoordinator(DataUpdateCoordinator[KretaCoordinatorData]):
             school_year_calendar=school_year_calendar,
             school_year_json=json.dumps(school_year_payload, ensure_ascii=False, separators=(",", ":")),
             last_success=dt_util.utcnow(),
+            subject_averages=subject_averages,
         )

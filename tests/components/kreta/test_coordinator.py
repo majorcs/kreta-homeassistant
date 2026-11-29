@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -32,7 +32,9 @@ from custom_components.kreta.const import (
 )
 from custom_components.kreta.coordinator import (
     KretaDataUpdateCoordinator,
+    compute_subject_averages,
     merge_lessons_and_tests,
+    school_year_start,
 )
 
 TZ = ZoneInfo("Europe/Budapest")
@@ -147,6 +149,51 @@ def test_merge_lessons_and_tests_skips_non_matching_subject_and_index() -> None:
     assert [event.source for event in merged].count("exam_only") == 2
 
 
+def test_school_year_start() -> None:
+    """The school year starts on September 1st."""
+    assert school_year_start(date(2026, 11, 29)) == date(2026, 9, 1)
+    assert school_year_start(date(2026, 9, 1)) == date(2026, 9, 1)
+    assert school_year_start(date(2026, 8, 31)) == date(2025, 9, 1)
+    assert school_year_start(date(2027, 3, 10)) == date(2026, 9, 1)
+
+
+def _grade(subject: str, value: int | None, **kwargs) -> Grade:
+    return Grade(
+        grade_date=date(2026, 11, 1),
+        subject_name=subject,
+        grade_type=None,
+        value=None,
+        topic=None,
+        numeric_value=value,
+        **kwargs,
+    )
+
+
+def test_compute_subject_averages_weights_and_exclusions() -> None:
+    """Averages are weighted and skip final marks and non-mark values."""
+    grades = [
+        _grade("Matematika", 5),
+        _grade("Matematika", 2, weight_percent=200),
+        _grade("Matematika", 1, type_code="felevi_jegy_ertekeles"),
+        _grade("Matematika", 1, type_code="evvegi_jegy_ertekeles"),
+        _grade("Matematika", 4, value_type="Szazalekos"),
+        _grade("Matematika", 3, value_type="Osztalyzat", type_code="evkozi_jegy_ertekeles"),
+        _grade("Matematika", None),
+        _grade("Matematika", 0),
+        _grade("Matematika", 5, weight_percent=0),
+        _grade("Angol nyelv", 4),
+    ]
+
+    averages = compute_subject_averages(grades)
+
+    assert averages == [
+        {"subject_name": "Angol nyelv", "average": 4.0, "grade_count": 1},
+        # (5*1 + 2*2 + 3*1) / (1 + 2 + 1) = 3.0
+        {"subject_name": "Matematika", "average": 3.0, "grade_count": 3},
+    ]
+    assert compute_subject_averages([]) == []
+
+
 async def test_coordinator_update_data_success(hass) -> None:
     """Coordinator should build a normalized payload."""
     entry = MockConfigEntry(
@@ -179,12 +226,22 @@ async def test_coordinator_update_data_success(hass) -> None:
     client.async_get_grades = AsyncMock(
         return_value=[
             Grade(
+                grade_date=date(2026, 1, 15),
+                subject_name="Matematika",
+                grade_type="Temazaro",
+                value="Kozepes(3)",
+                topic="Tortek",
+                numeric_value=3,
+                weight_percent=200,
+            ),
+            Grade(
                 grade_date=date(2026, 4, 20),
                 subject_name="Matematika",
                 grade_type="Felmeres",
                 value="5",
                 topic="Egyenletek",
-            )
+                numeric_value=5,
+            ),
         ]
     )
     client.async_get_school_year_calendar = AsyncMock(
@@ -198,7 +255,22 @@ async def test_coordinator_update_data_success(hass) -> None:
     )
     coordinator = KretaDataUpdateCoordinator(hass, entry, client)
 
-    data = await coordinator._async_update_data()
+    with patch(
+        "custom_components.kreta.coordinator.dt_util.now",
+        return_value=datetime(2026, 4, 29, 12, 0, tzinfo=TZ),
+    ):
+        data = await coordinator._async_update_data()
+
+    # Grades are fetched from the start of the school year in one call ...
+    assert client.async_get_grades.await_args.args == (date(2025, 9, 1), date(2026, 5, 10))
+    # ... but the exposed grade list keeps the existing lookahead window,
+    assert [grade.grade_date for grade in data.grades] == [date(2026, 4, 20)]
+    # while the subject average uses the whole school year, weighted.
+    assert data.subject_averages == [
+        {"subject_name": "Matematika", "average": 3.67, "grade_count": 2}
+    ]
+    assert '"averages_since":"2025-09-01"' in data.grades_json
+    assert '"average":3.67' in data.grades_json
 
     assert data.profile.as_dict()["student_name"] == "Student One"
     assert data.lessons_count == 1

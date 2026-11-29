@@ -349,6 +349,42 @@ async def test_async_get_grades_filters_and_sorts() -> None:
     )
 
 
+async def test_async_get_grades_maps_numeric_value_weight_and_type() -> None:
+    """Numeric value, weight and type codes are mapped for average calculation."""
+    client = _client()
+    client._async_get_json = AsyncMock(
+        return_value=[
+            {
+                "RogzitesDatuma": "2026-04-27T00:00:00Z",
+                "Tantargy": {"Nev": "Matematika"},
+                "Tipus": {"Nev": "evkozi_jegy_ertekeles", "Leiras": "Evkozi jegy"},
+                "ErtekFajta": {"Nev": "Osztalyzat"},
+                "SzovegesErtek": "Jeles(5)",
+                "SzamErtek": 5,
+                "SulySzazalekErteke": 200,
+            },
+            {
+                "RogzitesDatuma": "2026-04-28T00:00:00Z",
+                "Tantargy": {"Nev": "Matematika"},
+                "Tipus": None,
+                "ErtekFajta": None,
+                "SzovegesErtek": "Kivalo",
+            },
+        ]
+    )
+
+    grades = await client.async_get_grades(date(2026, 4, 1), date(2026, 4, 30))
+
+    assert grades[0].numeric_value == 5
+    assert grades[0].weight_percent == 200
+    assert grades[0].type_code == "evkozi_jegy_ertekeles"
+    assert grades[0].value_type == "Osztalyzat"
+    assert grades[1].numeric_value is None
+    assert grades[1].type_code is None
+    assert grades[1].value_type is None
+    assert grades[1].grade_type is None
+
+
 async def test_async_get_homework_filters_and_sorts() -> None:
     """Homework items missing a deadline should be skipped."""
     client = _client()
